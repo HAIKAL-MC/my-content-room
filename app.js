@@ -1,12 +1,14 @@
-const db=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY),$=s=>document.querySelector(s),main=$('main');
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{flowType:'pkce'}}),$=s=>document.querySelector(s),main=$('main');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),date=d=>new Date(d).toLocaleString('id-ID');
 let me,chan;
-const say=t=>{$('#msg').textContent=t;setTimeout(()=>$('#msg').textContent='',4000)};
+const FIX=[[/already (been )?registered/i,'Gmail sudah terdaftar'],[/duplicate key/i,'Username atau Gmail sudah dipakai'],[/Invalid login/i,'Gmail atau password salah'],[/provider is not enabled/i,'Login Google belum diaktifkan di Supabase'],[/rate limit/i,'Terlalu banyak percobaan, coba lagi nanti']];
+const say=t=>{t=FIX.find(([r])=>r.test(t))?.[1]||t;$('#msg').textContent=t;setTimeout(()=>$('#msg').textContent='',4000)};
 const ok=({data,error})=>{if(error){say(error.message);throw error}return data};
 const can=p=>me&&(me.role=='owner'||me.role=='admin'&&me.perms.includes(p));
 const input=(n,l,t='text',v='',x='required')=>`<label>${l}<input name="${n}" type="${t}" value="${esc(v)}" ${x}></label>`;
 const select=(n,o,v)=>`<select name="${n}">${o.map(([k,l])=>`<option value="${esc(k)}" ${k==v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
-function form(el,html,btn,fn){const f=document.createElement('form');f.innerHTML=html+`<button>${btn}</button>`;el.append(f);
+function form(el,html,btn,fn){const f=document.createElement('form');f.innerHTML=html+(html.includes('type="password"')?'<label><input type="checkbox" style="width:auto"> Tampilkan password</label><br>':'')+`<button>${btn}</button>`;el.append(f);
+ f.querySelector('input[type=checkbox]')?.addEventListener('change',e=>f.querySelectorAll('input[name*=pass],input[name=again]').forEach(i=>i.type=e.target.checked?'text':'password'));
  f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button:last-child');b.disabled=true;try{await fn(Object.fromEntries(new FormData(f)),f)}catch(x){say(x.message)}b.disabled=false};return f}
 function card(html,el=main){const a=document.createElement('article');a.innerHTML=html;el.append(a);return a}
 function button(el,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>fn().catch(e=>say(e.message));el.append(b)}
@@ -72,20 +74,40 @@ async function owner(){
 }
 async function home(){
  if(!me){card('<h1>Satu ruang untuk seluruh produksi channel kamu.</h1><p>Kelola ide, naskah, jadwal, chat tim, polling, dan pengumuman channel HAIKAL ANIMASI.</p><a class="btn" href="#login">LOGIN</a> <a class="btn" href="#daftar">DAFTAR</a>');return youtube()}
- card(`<h1>Selamat datang, ${esc(me.username)}</h1>`);
+ card(`<h1>Selamat datang, ${esc(me.display_name||me.username)}</h1>`);
  const P=ok(await db.from('posts').select('kind,title,status').order('id',{ascending:false}).limit(30)),Q=ok(await db.from('polls').select('question').gt('closes_at',new Date().toISOString())),M=ok(await db.from('messages').select('body').is('to_id',null).order('id',{ascending:false}).limit(3));
  const sec=(t,h,l)=>card(`<a class="btn" href="#${h}">${t}</a>`+(l.map(x=>`<p>${esc(x)}</p>`).join('')||'<p><small>Belum ada.</small></p>'));
  const f=k=>P.filter(p=>p.kind==k).slice(0,3);
  sec('Ide terbaru','ideas',f('idea').map(p=>p.title));sec('Pengumuman','announcements',f('announcement').map(p=>p.title));sec('Status produksi','workspace',f('project').map(p=>p.title+' — '+p.status));sec('Polling aktif','polling',Q.map(q=>q.question));sec('Grup chat','chat',M.map(m=>m.body||'[Gambar]'));
 }
-function login(){form(main,input('email','Gmail','email')+input('password','Password akun MY CONTENT ROOM','password'),'LOGIN',async v=>{ok(await db.auth.signInWithPassword(v));location.hash=''});
- form(main,input('email','Lupa password? Masukkan Gmail','email'),'Kirim tautan reset',async v=>{ok(await db.auth.resetPasswordForEmail(v.email,{redirectTo:location.origin+location.pathname}));say('Cek Gmail kamu')})}
-function daftar(){form(main,input('username','Username (3–24 huruf/angka/_)','text','','required pattern="[A-Za-z0-9_]{3,24}"')+input('email','Gmail','email','','required pattern=".+@gmail\\.com"')+input('password','Password','password','','required minlength="6"')+input('again','Konfirmasi password','password'),'DAFTAR SEKARANG',async v=>{
- if(v.password!==v.again)throw Error('Konfirmasi password tidak sama');if(!ok(await db.rpc('username_free',{u:v.username})))throw Error('Username sudah dipakai');
- const d=ok(await db.auth.signUp({email:v.email,password:v.password,options:{data:{username:v.username},emailRedirectTo:location.origin+location.pathname}}));say(d.session?'Akun dibuat':'Cek Gmail untuk verifikasi');location.hash=d.session?'':'login'})}
-function profile(){card(`<h2>${esc(me.username)}</h2><p>${esc(me.email)}<br>${me.role.toUpperCase()} · bergabung ${date(me.created_at)}</p>`);
- form(main,input('username','Username','text',me.username),'Ubah username',async v=>{ok(await db.from('profiles').update(v).eq('id',me.id));me.username=v.username;route()});
- form(main,input('password','Password baru','password','','required minlength="6"'),'Ubah password',async(v,f)=>{ok(await db.auth.updateUser(v));f.reset();say('Password diubah')});
+const GLOGO='<svg width="20" height="20" viewBox="0 0 48 48" style="vertical-align:middle;margin-right:8px" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+function googleBtn(){const b=document.createElement('button');b.type='button';b.className='g';b.innerHTML=GLOGO+'Lanjutkan dengan Google';
+ b.onclick=async()=>{const {error}=await db.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname,queryParams:{prompt:'select_account'}}});if(error)say(error.message)};main.append(b)}
+function login(){
+ form(main,input('id','Username atau Gmail','text','','autocomplete="username"')+input('password','Password','password','','autocomplete="current-password"'),'LOGIN',async v=>{
+  v.id=v.id.trim();
+  if(v.id.includes('@'))ok(await db.auth.signInWithPassword({email:v.id.toLowerCase(),password:v.password}));
+  else{const {data,error}=await db.functions.invoke('login',{body:v});if(error||data?.error)throw Error(data?.error||(await error.context?.json?.())?.error||'Login gagal');ok(await db.auth.setSession(data))}
+  location.hash=''});
+ googleBtn();
+ form(main,input('email','Lupa password? Masukkan Gmail','email'),'Kirim tautan reset',async v=>{ok(await db.auth.resetPasswordForEmail(v.email.trim().toLowerCase(),{redirectTo:location.origin+location.pathname}));say('Jika Gmail terdaftar, tautan reset dikirim')})}
+function daftar(){form(main,input('username','Username (3–24 huruf/angka/_)','text','','required pattern="[A-Za-z0-9_]{3,24}"')+input('email','Gmail','email','','required pattern=".+@gmail\\.com"')+input('password','Password','password','','required minlength="6" autocomplete="new-password"')+input('again','Konfirmasi password','password','','required autocomplete="new-password"'),'DAFTAR SEKARANG',async v=>{
+ v.email=v.email.trim().toLowerCase();if(v.password!==v.again)throw Error('Konfirmasi password tidak sama');if(!ok(await db.rpc('username_free',{u:v.username})))throw Error('Username sudah dipakai');
+ const d=ok(await db.auth.signUp({email:v.email,password:v.password,options:{data:{username:v.username},emailRedirectTo:location.origin+location.pathname}}));if(!d.user?.identities?.length)throw Error('Gmail sudah terdaftar');say(d.session?'Pendaftaran berhasil':'Cek Gmail untuk verifikasi');location.hash=d.session?'':'login'});
+ googleBtn()}
+function profile(){
+ const av=me.avatar_url?`<img class="av" src="${esc(me.avatar_url)}" alt="Foto profil">`:`<div class="av" style="background:var(--blue);color:#fff;display:grid;place-items:center;font:2rem 'Dela Gothic One',sans-serif">${esc(me.username[0].toUpperCase())}</div>`;
+ const via=me.providers.map(p=>p=='email'?'Manual (Gmail + password)':p=='google'?'Google':p).join(' + ');
+ card(`${av}<h2>${esc(me.display_name||me.username)}</h2><p>@${esc(me.username)}<br>${esc(me.email)} <small>(tidak dapat diubah)</small><br>Masuk via: ${esc(via)}<br>${me.role.toUpperCase()} · bergabung ${date(me.created_at)}</p>`);
+ form(main,input('foto','Ganti foto profil (JPG/PNG/WebP, maks. 2 MB)','file','','required accept="image/jpeg,image/png,image/webp"'),'Unggah foto',async({foto})=>{
+  if(foto.size>2097152)throw Error('Foto maksimal 2 MB');
+  const path=me.id+'/'+Date.now();ok(await db.storage.from('avatars').upload(path,foto,{contentType:foto.type}));
+  const url=db.storage.from('avatars').getPublicUrl(path).data.publicUrl;
+  ok(await db.from('profiles').update({avatar_url:url}).eq('id',me.id));me.avatar_url=url;say('Foto diganti');route()});
+ form(main,input('display_name','Nama tampilan','text',me.display_name||'','maxlength="40"')+input('username','Username','text',me.username,'required pattern="[A-Za-z0-9_]{3,24}"'),'Simpan profil',async v=>{
+  v.display_name=v.display_name.trim()||null;ok(await db.from('profiles').update(v).eq('id',me.id));Object.assign(me,v);say('Profil tersimpan');route()});
+ if(me.providers.includes('email'))form(main,input('password','Password baru','password','','required minlength="6" autocomplete="new-password"'),'Ubah password',async(v,f)=>{ok(await db.auth.updateUser(v));f.reset();say('Password diubah')});
+ else card('<small>Akunmu masuk lewat Google, jadi tidak memakai password MY CONTENT ROOM.</small>');
  button(main,'Logout',async()=>{await pushOff().catch(()=>{});ok(await db.auth.signOut());location.hash=''})}
 let notif;
 async function badge(){const a=$('nav a[href="#notifications"]');if(!a)return;const {count}=await db.from('notifications').select('*',{count:'exact',head:true}).eq('read',false);a.textContent='🔔 Notifikasi'+(count?' ('+count+')':'')}
@@ -110,8 +132,8 @@ async function route(){
  $('nav').innerHTML=me?Object.entries(pages).filter(([p])=>p!='owner'||me.role=='owner').map(([p,[l]])=>`<a href="#${p}" class="${p==k?'on':''}">${l}</a>`).join(''):'';
  badge();main.replaceChildren();try{await(me?(pages[k]||pages[''])[1]:k=='login'?login:k=='daftar'?daftar:home)()}catch(e){say(e.message)}
 }
-async function boot(session){me=null;if(notif){db.removeChannel(notif);notif=null}if(session){const u=session.user,{data}=await db.from('profiles').select('id,username,role,perms,active,created_at').eq('id',u.id).single();
- if(data?.active)me={...data,email:u.email};else{await db.auth.signOut();say('Akun nonaktif')}}
+async function boot(session){me=null;if(notif){db.removeChannel(notif);notif=null}if(session){const u=session.user,{data}=await db.from('profiles').select('id,username,display_name,avatar_url,role,perms,active,created_at').eq('id',u.id).single();
+ if(data?.active)me={...data,email:u.email,providers:u.app_metadata?.providers||['email']};else{await db.auth.signOut();say('Akun nonaktif')}}
  if(me)notif=db.channel('notif').on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:'user_id=eq.'+me.id},e=>{say(e.new.text);badge()}).subscribe();
  route()}
 let last;db.auth.onAuthStateChange((e,s)=>setTimeout(async()=>{if(e=='PASSWORD_RECOVERY'){location.hash='profile'}if(last===(s?.user.id||0))return;last=s?.user.id||0;await boot(s)}));
