@@ -1,0 +1,92 @@
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY),$=s=>document.querySelector(s),main=$('main');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),date=d=>new Date(d).toLocaleString('id-ID');
+let me,chan;
+const say=t=>{$('#msg').textContent=t;setTimeout(()=>$('#msg').textContent='',4000)};
+const ok=({data,error})=>{if(error){say(error.message);throw error}return data};
+const can=p=>me&&(me.role=='owner'||me.role=='admin'&&me.perms.includes(p));
+const input=(n,l,t='text',v='',x='required')=>`<label>${l}<input name="${n}" type="${t}" value="${esc(v)}" ${x}></label>`;
+const select=(n,o,v)=>`<select name="${n}">${o.map(([k,l])=>`<option value="${esc(k)}" ${k==v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
+function form(el,html,btn,fn){const f=document.createElement('form');f.innerHTML=html+`<button>${btn}</button>`;el.append(f);
+ f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button:last-child');b.disabled=true;try{await fn(Object.fromEntries(new FormData(f)),f)}catch(x){say(x.message)}b.disabled=false};return f}
+function card(html,el=main){const a=document.createElement('article');a.innerHTML=html;el.append(a);return a}
+function button(el,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>fn().catch(e=>say(e.message));el.append(b)}
+const users=async()=>ok(await db.from('profiles').select('id,username,role,active'));
+
+async function posts(kind){
+ const list=ok(await db.from('posts').select('*,comments(id,body,profiles(username))').eq('kind',kind).order('id',{ascending:false}));
+ const U=kind=='project'?await users():[];
+ const edit=(p={})=>form(main,input('title','Judul','text',p.title)+`<textarea name="body" rows="5" placeholder="Deskripsi / naskah / catatan / referensi">${esc(p.body)}</textarea>`+
+  (kind=='idea'?input('category','Kategori','text',p.category,'')+input('image','URL gambar referensi','url',p.image,''):'')+
+  (kind=='project'?select('status',['IDEA','WRITING SCRIPT','EDITING','READY UPLOAD','PUBLISHED'].map(s=>[s,s]),p.status)+input('due','Jadwal','date',p.due,'')+select('assignee',[['','Belum ditugaskan'],...U.map(u=>[u.id,u.username])],p.assignee):''),
+  p.id?'Simpan perubahan':'Tambah',async v=>{if('due'in v)v.due||=null;if('assignee'in v)v.assignee||=null;
+  ok(await(p.id?db.from('posts').update(v).eq('id',p.id):db.from('posts').insert({...v,kind})));say('Tersimpan');route()});
+ if(can(kind))edit();
+ if(!list.length)card('Belum ada data.');
+ for(const p of list){const a=card(`<h3>${esc(p.title)}</h3><small>${date(p.created_at)} ${esc(p.category)} ${kind=='project'?esc(p.status)+' '+esc(p.due):''}</small><p style="white-space:pre-wrap">${esc(p.body)}</p>${p.image?`<img src="${esc(p.image)}" alt="">`:''}${p.comments.map(c=>`<p><b>${esc(c.profiles?.username)}</b> ${esc(c.body)}</p>`).join('')}`);
+  form(a,input('body','Komentar'),'Kirim',async v=>{ok(await db.from('comments').insert({...v,post_id:p.id}));route()});
+  if(can(kind)){button(a,'Edit',async()=>{a.replaceChildren();a.append(edit(p))});button(a,'Hapus',async()=>{if(confirm('Hapus?')){ok(await db.from('posts').delete().eq('id',p.id));route()}})}}
+}
+async function chat(priv){
+ const U=await users(),others=U.filter(u=>u.id!=me.id),to=priv?(location.hash.split('/')[1]||others[0]?.id):null;
+ if(priv){if(!to)return card('Belum ada anggota lain.');main.insertAdjacentHTML('beforeend',select('who',others.map(u=>[u.id,u.username]),to));main.querySelector('select').onchange=e=>location.hash='private/'+e.target.value}
+ else card('<small>Anggota: '+U.filter(u=>u.active).map(u=>esc(u.username)).join(', ')+'</small>');
+ const box=card(''),name=Object.fromEntries(U.map(u=>[u.id,u.username]));box.style.cssText='height:50vh;overflow:auto';
+ const load=async()=>{let q=db.from('messages').select().order('id',{ascending:false}).limit(100);
+  q=priv?q.or(`and(from_id.eq.${me.id},to_id.eq.${to}),and(from_id.eq.${to},to_id.eq.${me.id})`):q.is('to_id',null);
+  box.innerHTML=ok(await q).reverse().map(m=>`<p><b>${esc(name[m.from_id])}</b> <small>${date(m.created_at)}</small><br>${esc(m.body)}</p>`).join('')||'Belum ada pesan.';box.scrollTop=1e9};
+ await load();chan=db.channel('chat').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},load).subscribe();
+ form(main,input('body','Pesan','text','','required autocomplete="off"'),'Kirim',async(v,f)=>{ok(await db.from('messages').insert({...v,to_id:to}));f.reset();load()});
+}
+async function polls(){
+ if(can('poll'))form(main,input('question','Pertanyaan')+'<textarea name="options" required placeholder="Satu pilihan per baris"></textarea>'+input('closes_at','Batas waktu','datetime-local'),'Buat polling',async v=>{
+  ok(await db.from('polls').insert({question:v.question,options:v.options.split('\n').map(s=>s.trim()).filter(Boolean),closes_at:new Date(v.closes_at).toISOString()}));route()});
+ const list=ok(await db.from('polls').select('*,votes(choice)').order('id',{ascending:false}));if(!list.length)card('Belum ada polling.');
+ for(const p of list){const open=new Date(p.closes_at)>new Date(),mine=p.votes[0],r=ok(await db.rpc('poll_results',{p:p.id})),total=r.reduce((s,x)=>s+x.n,0);
+  const a=card(`<h3>${esc(p.question)}</h3><small>${open?'Ditutup '+date(p.closes_at):'Sudah ditutup'} · ${total} suara</small>`);
+  p.options.forEach((o,i)=>{const n=r.find(x=>x.choice==i)?.n||0;a.insertAdjacentHTML('beforeend',`<p>${esc(o)} — ${n} (${total?Math.round(n/total*100):0}%)<progress max="${total||1}" value="${n}"></progress></p>`);
+   if(open&&!mine)button(a,'Pilih '+o,async()=>{ok(await db.from('votes').insert({poll_id:p.id,choice:i}));route()})});
+  if(open&&can('poll'))button(a,'Tutup polling',async()=>{ok(await db.from('polls').update({closes_at:new Date()}).eq('id',p.id));route()})}
+}
+async function youtube(){
+ let y=(await db.functions.invoke('youtube',{body:{}})).data||(await db.from('youtube_settings').select().single()).data;
+ if(me?.role=='owner')form(main,input('url','Pengaturan YouTube Channel','url',y?.url),'SIMPAN CHANNEL',async v=>{const {error}=await db.functions.invoke('youtube',{body:v});if(error)throw Error((await error.context?.json?.())?.error||error.message);say('Channel diganti');route()});
+ const d=y?.data;if(!d)return card('Data channel belum tersedia.');
+ const c=d.channel,s=c.statistics,n=x=>x==null?'—':Number(x).toLocaleString('id-ID'),banner=c.brandingSettings?.image?.bannerExternalUrl;
+ card(`${banner?`<img src="${esc(banner)}" alt="">`:''}<img src="${esc(c.snippet.thumbnails.default.url)}" alt=""><h2>${esc(c.snippet.title)}</h2><small>${esc(c.snippet.customUrl)}</small><p>${s.hiddenSubscriberCount?'—':n(s.subscriberCount)} subscriber · ${n(s.viewCount)} views · ${n(s.videoCount)} video</p><small>Diperbarui ${date(y.updated_at)}</small>`);
+ d.videos.forEach(v=>card(`<img src="${esc(v.snippet.thumbnails.medium.url)}" alt=""><h3>${esc(v.snippet.title)}</h3><small>${date(v.snippet.publishedAt)} · ${n(v.statistics.viewCount)} views</small>`));
+}
+async function owner(){
+ if(me.role!='owner')return card('Khusus OWNER.');
+ const U=ok(await db.rpc('list_users'));card(`<b>${U.length}</b> pengguna · ${U.filter(u=>u.active).length} aktif`);
+ for(const u of U){const a=card(`<b>${esc(u.username)}</b> (${u.role})<br><small>${esc(u.email)} · ${date(u.created_at)}</small>`);if(u.role=='owner')continue;
+  form(a,select('r',[['member','Member'],['admin','Admin']],u.role)+select('a',[['1','Aktif'],['','Nonaktif']],u.active?'1':'')+input('p','Izin admin: idea,announcement,project,poll','text',u.perms,''),'Simpan',async v=>{ok(await db.rpc('set_user',{u:u.id,r:v.r,a:!!v.a,p:v.p.split(',').map(s=>s.trim()).filter(Boolean)}));say('Tersimpan');route()});
+  button(a,'Hapus akun',async()=>{if(confirm('Hapus permanen?')){ok(await db.rpc('delete_user',{u:u.id}));route()}})}
+ card('<h3>Audit log</h3>'+ok(await db.from('audit_logs').select().order('id',{ascending:false}).limit(50)).map(l=>`<p><small>${date(l.at)}</small> ${esc(l.action)}</p>`).join(''));
+}
+async function home(){
+ if(!me){card('<h1>Satu ruang untuk seluruh produksi channel kamu.</h1><p>Kelola ide, naskah, jadwal, chat tim, polling, dan pengumuman channel HAIKAL ANIMASI.</p><a class="btn" href="#login">LOGIN</a> <a class="btn" href="#daftar">DAFTAR</a>');return youtube()}
+ card(`<h1>Selamat datang, ${esc(me.username)}</h1>`);
+ const P=ok(await db.from('posts').select('kind,title,status').order('id',{ascending:false}).limit(30)),Q=ok(await db.from('polls').select('question').gt('closes_at',new Date().toISOString())),M=ok(await db.from('messages').select('body').is('to_id',null).order('id',{ascending:false}).limit(3));
+ const sec=(t,h,l)=>card(`<a class="btn" href="#${h}">${t}</a>`+(l.map(x=>`<p>${esc(x)}</p>`).join('')||'<p><small>Belum ada.</small></p>'));
+ const f=k=>P.filter(p=>p.kind==k).slice(0,3);
+ sec('Ide terbaru','ideas',f('idea').map(p=>p.title));sec('Pengumuman','announcements',f('announcement').map(p=>p.title));sec('Status produksi','workspace',f('project').map(p=>p.title+' — '+p.status));sec('Polling aktif','polling',Q.map(q=>q.question));sec('Grup chat','chat',M.map(m=>m.body));
+}
+function login(){form(main,input('email','Gmail','email')+input('password','Password akun MY CONTENT ROOM','password'),'LOGIN',async v=>{ok(await db.auth.signInWithPassword(v));location.hash=''});
+ form(main,input('email','Lupa password? Masukkan Gmail','email'),'Kirim tautan reset',async v=>{ok(await db.auth.resetPasswordForEmail(v.email,{redirectTo:location.origin+location.pathname}));say('Cek Gmail kamu')})}
+function daftar(){form(main,input('username','Username (3–24 huruf/angka/_)','text','','required pattern="[A-Za-z0-9_]{3,24}"')+input('email','Gmail','email','','required pattern=".+@gmail\\.com"')+input('password','Password','password','','required minlength="6"')+input('again','Konfirmasi password','password'),'DAFTAR SEKARANG',async v=>{
+ if(v.password!==v.again)throw Error('Konfirmasi password tidak sama');if(!ok(await db.rpc('username_free',{u:v.username})))throw Error('Username sudah dipakai');
+ const d=ok(await db.auth.signUp({email:v.email,password:v.password,options:{data:{username:v.username},emailRedirectTo:location.origin+location.pathname}}));say(d.session?'Akun dibuat':'Cek Gmail untuk verifikasi');location.hash=d.session?'':'login'})}
+function profile(){card(`<h2>${esc(me.username)}</h2><p>${esc(me.email)}<br>${me.role.toUpperCase()} · bergabung ${date(me.created_at)}</p>`);
+ form(main,input('username','Username','text',me.username),'Ubah username',async v=>{ok(await db.from('profiles').update(v).eq('id',me.id));me.username=v.username;route()});
+ form(main,input('password','Password baru','password','','required minlength="6"'),'Ubah password',async(v,f)=>{ok(await db.auth.updateUser(v));f.reset();say('Password diubah')});
+ button(main,'Logout',async()=>{ok(await db.auth.signOut());location.hash=''})}
+const pages={'':['Dashboard',home],youtube:['YouTube',youtube],ideas:['Ideas',()=>posts('idea')],chat:['Group Chat',()=>chat()],private:['Private Chat',()=>chat(true)],polling:['Polling',polls],announcements:['Announcements',()=>posts('announcement')],workspace:['Workspace',()=>posts('project')],profile:['Profile',profile],owner:['Owner Panel',owner]};
+async function route(){
+ const k=location.hash.slice(1).split('/')[0];if(chan){db.removeChannel(chan);chan=null}
+ $('nav').innerHTML=me?Object.entries(pages).filter(([p])=>p!='owner'||me.role=='owner').map(([p,[l]])=>`<a href="#${p}" class="${p==k?'on':''}">${l}</a>`).join(''):'';
+ main.replaceChildren();try{await(me?(pages[k]||pages[''])[1]:k=='login'?login:k=='daftar'?daftar:home)()}catch(e){say(e.message)}
+}
+async function boot(session){me=null;if(session){const u=session.user,{data}=await db.from('profiles').select('id,username,role,perms,active,created_at').eq('id',u.id).single();
+ if(data?.active)me={...data,email:u.email};else{await db.auth.signOut();say('Akun nonaktif')}}route()}
+let last;db.auth.onAuthStateChange((e,s)=>setTimeout(async()=>{if(e=='PASSWORD_RECOVERY'){location.hash='profile'}if(last===(s?.user.id||0))return;last=s?.user.id||0;await boot(s)}));
+onhashchange=route;navigator.serviceWorker?.register('sw.js');
