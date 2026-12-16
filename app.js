@@ -29,19 +29,23 @@ async function posts(kind){
   if(can(kind)){button(a,'Edit',async()=>{a.replaceChildren();a.append(edit(p))});button(a,'Hapus',async()=>{if(confirm('Hapus?')){ok(await db.from('posts').delete().eq('id',p.id));route()}})}}
 }
 async function chat(priv){
- const U=await users(),others=U.filter(u=>u.id!=me.id),to=priv?(location.hash.split('/')[1]||others[0]?.id):null;
+ let info;const U=await users(),others=U.filter(u=>u.id!=me.id),to=priv?(location.hash.split('/')[1]||others[0]?.id):null;
  if(priv){if(!to)return card('Belum ada anggota lain.');main.insertAdjacentHTML('beforeend',select('who',others.map(u=>[u.id,u.username]),to));main.querySelector('select').onchange=e=>location.hash='private/'+e.target.value}
- else card('<small>Anggota: '+U.filter(u=>u.active).map(u=>esc(u.username)).join(', ')+'</small>');
- const box=card(''),name=Object.fromEntries(U.map(u=>[u.id,u.username]));box.style.cssText='height:50vh;overflow:auto';
+ else info=card('');
+ const box=card(''),name=Object.fromEntries(U.map(u=>[u.id,u.username]));box.style.cssText='height:50vh;overflow:auto';box.onclick=async e=>{const id=e.target.dataset?.del;if(id){e.preventDefault();ok(await db.from('messages').delete().eq('id',id));load()}};
  const load=async()=>{let q=db.from('messages').select().order('id',{ascending:false}).limit(100);
   q=priv?q.or(`and(from_id.eq.${me.id},to_id.eq.${to}),and(from_id.eq.${to},to_id.eq.${me.id})`):q.is('to_id',null);
   const M=ok(await q).reverse(),paths=M.filter(m=>m.image).map(m=>m.image);
   const url=paths.length?Object.fromEntries(ok(await db.storage.from('chat').createSignedUrls(paths,3600)).map(x=>[x.path,x.signedUrl])):{};
-  box.innerHTML=M.map(m=>`<p><b>${esc(name[m.from_id])}</b> <small>${date(m.created_at)}</small><br>${esc(m.body)}${url[m.image]?`<br><a href="${esc(url[m.image])}" target="_blank" rel="noopener"><img src="${esc(url[m.image])}" alt="Gambar" style="max-height:240px"></a>`:''}</p>`).join('')||'Belum ada pesan.';
+  box.innerHTML=M.map(m=>`<p><b>${esc(name[m.from_id])}</b> <small>${date(m.created_at)}</small><br>${esc(m.body)}${url[m.image]?`<br><a href="${esc(url[m.image])}" target="_blank" rel="noopener"><img src="${esc(url[m.image])}" alt="Gambar" style="max-height:240px"></a>`:''}${!priv&&can('delete_msg')?` <a href="#" data-del="${m.id}">hapus</a>`:''}</p>`).join('')||'Belum ada pesan.';
+  if(info){const c=ok(await db.from('chat_settings').select().single()),pin=c.pinned_id?(await db.from('messages').select('body').eq('id',c.pinned_id).maybeSingle()).data:null;
+   info.innerHTML=`<small>Anggota: ${U.filter(u=>u.active).map(u=>esc(u.username)).join(', ')}</small>${c.topic?`<p><b>Topik:</b> ${esc(c.topic)}</p>`:''}${pin?`<p>📌 ${esc(pin.body||'[Gambar]')}</p>`:''}${c.locked?'<p>🔒 Grup dikunci</p>':''}${c.slow?`<p>⏱ Jeda ${c.slow} detik</p>`:''}`}
   box.scrollTop=1e9;box.querySelectorAll('img').forEach(i=>i.onload=()=>box.scrollTop=1e9)};
  await load();chan=db.channel('chat').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},load).subscribe();
  form(main,input('body','Pesan','text','','autocomplete="off"')+input('foto','Gambar (maks. 5 MB)','file','','accept="image/jpeg,image/png,image/webp,image/gif"'),'Kirim',async({body,foto},f)=>{
   body=body.trim();let image=null;
+  const cm=!priv&&body.match(/^\/(\w+)\s*(@\w+)?\s*([\s\S]*)$/);
+  if(cm){const res=ok(await db.rpc('chat_cmd',{c:cm[1],who:cm[2]||null,txt:cm[3]}));f.reset();if(res.length>60||res.includes('\n'))card(esc(res).replace(/\n/g,'<br>'));else say(res);load();return}
   if(foto.size){if(foto.size>5242880)throw Error('Gambar maksimal 5 MB');image=me.id+'/'+crypto.randomUUID();ok(await db.storage.from('chat').upload(image,foto,{contentType:foto.type}))}
   if(!body&&!image)throw Error('Tulis pesan atau pilih gambar');
   ok(await db.from('messages').insert({body,image,to_id:to}));f.reset();load()});
@@ -64,13 +68,26 @@ async function youtube(){
  card(`${banner?`<img src="${esc(banner)}" alt="">`:''}<img src="${esc(c.snippet.thumbnails.default.url)}" alt=""><h2>${esc(c.snippet.title)}</h2><small>${esc(c.snippet.customUrl)}</small><p>${s.hiddenSubscriberCount?'—':n(s.subscriberCount)} subscriber · ${n(s.viewCount)} views · ${n(s.videoCount)} video</p><small>Diperbarui ${date(y.updated_at)}</small>`);
  d.videos.forEach(v=>card(`<img src="${esc(v.snippet.thumbnails.medium.url)}" alt=""><h3>${esc(v.snippet.title)}</h3><small>${date(v.snippet.publishedAt)} · ${n(v.statistics.viewCount)} views</small>`));
 }
-async function owner(){
- if(me.role!='owner')return card('Khusus OWNER.');
- const U=ok(await db.rpc('list_users'));card(`<b>${U.length}</b> pengguna · ${U.filter(u=>u.active).length} aktif`);
- for(const u of U){const a=card(`<b>${esc(u.username)}</b> (${u.role})<br><small>${esc(u.email)} · ${date(u.created_at)}</small>`);if(u.role=='owner')continue;
-  form(a,select('r',[['member','Member'],['admin','Admin']],u.role)+select('a',[['1','Aktif'],['','Nonaktif']],u.active?'1':'')+input('p','Izin admin: idea,announcement,project,poll','text',u.perms,''),'Simpan',async v=>{ok(await db.rpc('set_user',{u:u.id,r:v.r,a:!!v.a,p:v.p.split(',').map(s=>s.trim()).filter(Boolean)}));say('Tersimpan');route()});
-  button(a,'Hapus akun',async()=>{if(confirm('Hapus permanen?')){ok(await db.rpc('delete_user',{u:u.id}));route()}})}
- card('<h3>Audit log</h3>'+ok(await db.from('audit_logs').select().order('id',{ascending:false}).limit(50)).map(l=>`<p><small>${date(l.at)}</small> ${esc(l.action)}</p>`).join(''));
+const PERMS=[['chat','Mengelola Group Chat (perintah moderasi)'],['delete_msg','Menghapus pesan grup'],['poll','Mengelola Voting'],['idea','Mengelola Ide Video'],['announcement','Mengelola Pengumuman'],['project','Mengelola Workspace'],['members','Mengelola Member (blokir)'],['activity','Melihat aktivitas dan statistik']];
+async function admin(){
+ if(!can('members')&&!can('activity'))return card('Kamu tidak punya akses ke halaman ini.');
+ const isOwner=me.role=='owner';
+ if(can('activity')){const x=ok(await db.rpc('stats'));card(`<h3>Statistik</h3><p>Total pengguna <b>${x.total}</b> · Admin <b>${x.admin}</b> · Member <b>${x.member}</b> · Diblokir <b>${x.blocked}</b><br>Pengguna baru 7 hari: ${x.baru7}<br>Pesan grup 24 jam: ${x.pesan24} · 7 hari: ${x.pesan7}<br>Suara polling: ${x.suara} · Postingan: ${x.post}</p>`)}
+ const U=ok(await db.rpc('list_users')),by=Object.fromEntries(U.map(u=>[u.id,u]));
+ if(can('members')){
+  const q=document.createElement('input');q.placeholder='Cari username…';main.append(q);const box=document.createElement('div');main.append(box);
+  const draw=()=>{box.replaceChildren();for(const u of U.filter(u=>u.username.toLowerCase().includes(q.value.toLowerCase()))){
+   const a=card(`<b>${esc(u.display_name||u.username)}</b> @${esc(u.username)} (${u.role})${u.active?'':' · <b>DIBLOKIR</b>'}<br><small>${isOwner?esc(u.email)+' · ':''}bergabung ${date(u.created_at)}</small>`,box);
+   if(u.role=='owner')continue;
+   button(a,'Aktivitas',async()=>{const x=ok(await db.rpc('user_activity',{u:u.id}));a.insertAdjacentHTML('beforeend',`<p><small>Pesan ${x.pesan} · terakhir ${x.terakhir?date(x.terakhir):'—'} · suara ${x.suara} · peringatan ${x.peringatan}</small></p>`)});
+   if(isOwner||u.role=='member')button(a,u.active?'Blokir':'Buka blokir',async()=>{ok(await db.rpc('block_user',{u:u.id,b:u.active}));say('Tersimpan');route()});
+   if(isOwner){
+    form(a,select('r',[['member','Member'],['admin','Admin']],u.role)+PERMS.map(([k,l])=>`<label><input type="checkbox" name="${k}" style="width:auto" ${u.perms.includes(k)?'checked':''}> ${l}</label><br>`).join(''),'Simpan jabatan & izin',async v=>{
+     ok(await db.rpc('set_user',{u:u.id,r:v.r,a:u.active,p:PERMS.map(p=>p[0]).filter(k=>k in v)}));say('Izin diperbarui');route()});
+    button(a,'Hapus akun',async()=>{if(confirm('Hapus akun '+u.username+' secara permanen?')){ok(await db.rpc('delete_user',{u:u.id}));route()}})}}};
+  q.oninput=draw;draw()}
+ if(can('activity')){const L=ok(await db.from('audit_logs').select().order('id',{ascending:false}).limit(150));
+  for(const [t,r] of [['Riwayat tindakan Owner','owner'],['Riwayat tindakan Admin','admin']])card(`<h3>${t}</h3>`+(L.filter(l=>by[l.actor]?.role==r).slice(0,30).map(l=>`<p><small>${date(l.at)}</small> <b>${esc(by[l.actor].username)}</b> ${esc(l.action)}</p>`).join('')||'<small>Belum ada.</small>'))}
 }
 const FITUR=[
 ['Next Video Voting','Kalian bisa melakukan voting untuk menentukan ide atau topik video yang ingin dibuat berikutnya.'],
@@ -145,10 +162,11 @@ async function notifications(){
  for(const n of list)card(`${n.read?'':'<b>BARU · </b>'}<a href="#${esc(n.link)}">${esc(n.text)}</a><br><small>${date(n.created_at)}</small>`);
  ok(await db.from('notifications').update({read:true}).eq('read',false));badge();
 }
-const pages={'':['Dashboard',home],notifications:['🔔 Notifikasi',notifications],youtube:['YouTube',youtube],ideas:['Ideas',()=>posts('idea')],chat:['Group Chat',()=>chat()],private:['Private Chat',()=>chat(true)],polling:['Polling',polls],announcements:['Announcements',()=>posts('announcement')],workspace:['Workspace',()=>posts('project')],profile:['Profile',profile],owner:['Owner Panel',owner]};
+const pages={'':['Dashboard',home],notifications:['🔔 Notifikasi',notifications],youtube:['YouTube',youtube],ideas:['Ideas',()=>posts('idea')],chat:['Group Chat',()=>chat()],private:['Private Chat',()=>chat(true)],polling:['Polling',polls],announcements:['Announcements',()=>posts('announcement')],workspace:['Workspace',()=>posts('project')],profile:['Profile',profile],owner:['Admin Panel',admin]};
 async function route(){
+ if(me){const {data}=await db.from('profiles').select('role,perms,active').eq('id',me.id).single();if(data&&!data.active){await db.auth.signOut();say('Akun diblokir');return}Object.assign(me,data)}
  const k=location.hash.slice(1).split('/')[0];if(chan){db.removeChannel(chan);chan=null}
- $('nav').innerHTML=me?Object.entries(pages).filter(([p])=>p!='owner'||me.role=='owner').map(([p,[l]])=>`<a href="#${p}" class="${p==k?'on':''}">${l}</a>`).join(''):'';
+ $('nav').innerHTML=me?Object.entries(pages).filter(([p])=>p!='owner'||can('members')||can('activity')).map(([p,[l]])=>`<a href="#${p}" class="${p==k?'on':''}">${l}</a>`).join(''):'';
  badge();main.replaceChildren();try{await(me?(pages[k]||pages[''])[1]:k=='login'?login:k=='daftar'?daftar:home)()}catch(e){say(e.message)}
 }
 async function boot(session){me=null;if(notif){db.removeChannel(notif);notif=null}if(session){const u=session.user,{data}=await db.from('profiles').select('id,username,display_name,avatar_url,role,perms,active,created_at').eq('id',u.id).single();
