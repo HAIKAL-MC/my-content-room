@@ -15,7 +15,7 @@ function form(el,html,btn,fn){const f=document.createElement('form');f.innerHTML
  f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button:last-child');b.disabled=true;b.classList.add('busy');try{await fn(Object.fromEntries(new FormData(f)),f)}catch(x){say(x.message,1)}b.disabled=false;b.classList.remove('busy')};return f}
 function card(html,el=main){const a=document.createElement('article');a.innerHTML=html;el.append(a);return a}
 function button(el,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=async()=>{b.classList.add('busy');try{await fn()}catch(e){say(e.message,1)}b.classList.remove('busy')};el.append(b)}
-const users=async()=>ok(await db.from('profiles').select('id,username,role,active'));
+const users=async()=>ok(await db.from('profiles').select('id,username,display_name,avatar_url,role,active'));
 
 async function posts(kind){
  const list=ok(await db.from('posts').select('*,comments(id,body,profiles(username))').eq('kind',kind).order('id',{ascending:false}));
@@ -31,10 +31,23 @@ async function posts(kind){
   form(a,input('body','Komentar'),'Kirim',async v=>{ok(await db.from('comments').insert({...v,post_id:p.id}));route()});
   if(can(kind)){button(a,'Edit',async()=>{a.replaceChildren();a.append(edit(p))});button(a,'Hapus',async()=>{if(confirm('Hapus?')){ok(await db.from('posts').delete().eq('id',p.id));route()}})}}
 }
+let pres,online=new Set();
+function members(U){
+ const w=document.createElement('div'),LBL={owner:'Owner',admin:'Admin',member:'Member'},ORD={owner:0,admin:1,member:2};w.className='cb';
+ w.innerHTML=`<button type="button" class="cbb" aria-expanded="false"><span class="cbv">Lihat anggota</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="cbl" hidden><input type="search" placeholder="Cari nama atau username…" aria-label="Cari"><div class="cbo"></div></div>`;
+ const btn=w.querySelector('.cbb'),pan=w.querySelector('.cbl'),inp=pan.querySelector('input'),o=pan.querySelector('.cbo');
+ const draw=()=>{const t=inp.value.trim().toLowerCase(),L=U.filter(u=>u.active&&(u.username.toLowerCase().includes(t)||(u.display_name||'').toLowerCase().includes(t))).sort((a,b)=>ORD[a.role]-ORD[b.role]||a.username.localeCompare(b.username));o.replaceChildren();let cur;
+  for(const u of L){if(u.role!=cur){cur=u.role;o.insertAdjacentHTML('beforeend',`<h4 class="gh">${LBL[cur]}</h4>`)}
+   const r=document.createElement('div');r.className='row';r.innerHTML=AV(u)+`<span style="flex:1;min-width:0"><b>${esc(u.display_name||u.username)}</b><br><small>@${esc(u.username)}</small></span>`+(online.has(u.id)?'<i class="dot" title="Aktif"></i>':'');o.append(r)}
+  if(!L.length)o.innerHTML='<p><small>Tidak ditemukan.</small></p>'};
+ btn.onclick=()=>{pan.hidden=!pan.hidden;btn.setAttribute('aria-expanded',String(!pan.hidden));if(!pan.hidden){inp.value='';draw()}};inp.oninput=draw;
+ document.addEventListener('presence',function f(){if(!w.isConnected)return document.removeEventListener('presence',f);if(!pan.hidden)draw()});return w}
 async function chat(priv){
  let info;const U=await users(),others=U.filter(u=>u.id!=me.id),to=priv?(location.hash.split('/')[1]||others[0]?.id):null;
  if(priv){if(!to)return card('Belum ada anggota lain.');main.insertAdjacentHTML('beforeend',select('who',others.map(u=>[u.id,u.username]),to));main.querySelector('select').onchange=e=>location.hash='private/'+e.target.value}
- else info=card('');
+ else{info=card('<small class="cnt"></small><div class="set"></div>');
+  const cnt=()=>{const a=U.filter(u=>u.active);info.querySelector('.cnt').innerHTML=`<b>Member aktif:</b> ${a.filter(u=>online.has(u.id)).length} dari ${a.length}`};cnt();
+  document.addEventListener('presence',function f(){if(!info.isConnected)return document.removeEventListener('presence',f);cnt()});main.append(members(U))}
  const box=card(''),name=Object.fromEntries(U.map(u=>[u.id,u.username]));box.style.cssText='height:50vh;overflow:auto';box.onclick=async e=>{const id=e.target.dataset?.del;if(id){e.preventDefault();ok(await db.from('messages').delete().eq('id',id));load()}};
  const load=async()=>{let q=db.from('messages').select().order('id',{ascending:false}).limit(100);
   q=priv?q.or(`and(from_id.eq.${me.id},to_id.eq.${to}),and(from_id.eq.${to},to_id.eq.${me.id})`):q.is('to_id',null);
@@ -42,7 +55,7 @@ async function chat(priv){
   const url=paths.length?Object.fromEntries(ok(await db.storage.from('chat').createSignedUrls(paths,3600)).map(x=>[x.path,x.signedUrl])):{};
   box.innerHTML=M.map(m=>`<p class="m${m.from_id==me.id?' me':''}"><b>${esc(name[m.from_id])}</b> <small>${date(m.created_at)}</small><br>${esc(m.body)}${url[m.image]?`<br><a href="${esc(url[m.image])}" target="_blank" rel="noopener"><img src="${esc(url[m.image])}" alt="Gambar" style="max-height:240px"></a>`:''}${!priv&&can('delete_msg')?` <a href="#" data-del="${m.id}">hapus</a>`:''}</p>`).join('')||'Belum ada pesan.';
   if(info){const c=ok(await db.from('chat_settings').select().single()),pin=c.pinned_id?(await db.from('messages').select('body').eq('id',c.pinned_id).maybeSingle()).data:null;
-   info.innerHTML=`<small>Anggota: ${U.filter(u=>u.active).map(u=>esc(u.username)).join(', ')}</small>${c.topic?`<p><b>Topik:</b> ${esc(c.topic)}</p>`:''}${pin?`<p>${ic('pin',16)} ${esc(pin.body||'[Gambar]')}</p>`:''}${c.locked?`<p>${ic('private',16)} Grup dikunci</p>`:''}${c.slow?`<p>${ic('clock',16)} Jeda ${c.slow} detik</p>`:''}`}
+   info.querySelector('.set').innerHTML=`${c.topic?`<p><b>Topik:</b> ${esc(c.topic)}</p>`:''}${pin?`<p>${ic('pin',16)} ${esc(pin.body||'[Gambar]')}</p>`:''}${c.locked?`<p>${ic('private',16)} Grup dikunci</p>`:''}${c.slow?`<p>${ic('clock',16)} Jeda ${c.slow} detik</p>`:''}`}
   box.scrollTop=1e9;box.querySelectorAll('img').forEach(i=>i.onload=()=>box.scrollTop=1e9)};
  await load();chan=db.channel('chat').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},load).subscribe();
  form(main,input('body','Pesan','text','','autocomplete="off"')+input('foto','Gambar (maks. 5 MB)','file','','accept="image/jpeg,image/png,image/webp,image/gif"'),'Kirim',async({body,foto},f)=>{
@@ -191,6 +204,8 @@ async function route(){
 async function boot(session){me=null;if(notif){db.removeChannel(notif);notif=null}if(session){const u=session.user,{data}=await db.from('profiles').select('id,username,display_name,avatar_url,role,perms,active,created_at').eq('id',u.id).single();
  if(data?.active)me={...data,email:u.email,providers:u.app_metadata?.providers||['email']};else{await db.auth.signOut();say('Akun nonaktif')}}
  if(me)notif=db.channel('notif').on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:'user_id=eq.'+me.id},e=>{say(e.new.text);badge()}).subscribe();
+ if(pres){db.removeChannel(pres);pres=null;online=new Set()}
+ if(me){pres=db.channel('online',{config:{presence:{key:me.id}}});pres.on('presence',{event:'sync'},()=>{online=new Set(Object.keys(pres.presenceState()));document.dispatchEvent(new Event('presence'))}).subscribe(st=>{if(st=='SUBSCRIBED')pres.track({at:Date.now()})})}
  route()}
 let last;db.auth.onAuthStateChange((e,s)=>setTimeout(async()=>{if(e=='PASSWORD_RECOVERY'){location.hash='profile'}if(last===(s?.user.id||0))return;last=s?.user.id||0;await boot(s)}));
 onhashchange=route;navigator.serviceWorker?.register('sw.js');
