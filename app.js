@@ -72,13 +72,32 @@ async function owner(){
   button(a,'Hapus akun',async()=>{if(confirm('Hapus permanen?')){ok(await db.rpc('delete_user',{u:u.id}));route()}})}
  card('<h3>Audit log</h3>'+ok(await db.from('audit_logs').select().order('id',{ascending:false}).limit(50)).map(l=>`<p><small>${date(l.at)}</small> ${esc(l.action)}</p>`).join(''));
 }
+const FITUR=[
+['Next Video Voting','Kalian bisa melakukan voting untuk menentukan ide atau topik video yang ingin dibuat berikutnya.'],
+['Grup Chat','Kalian bisa bergabung dalam grup chat untuk berkomunikasi, berdiskusi, dan berbagi pesan dengan banyak pengguna sekaligus.'],
+['Private Chat','Kalian bisa mengirim pesan secara pribadi kepada pengguna lain tanpa menampilkan percakapan tersebut kepada anggota lain.'],
+['Community Feed','Kalian bisa membuat postingan, membagikan gambar, menyampaikan pendapat, serta memberikan like dan komentar pada postingan pengguna lain.',1],
+['Kirim Ide','Kalian bisa mengirimkan ide atau saran kepada Owner. Ide yang dikirim dapat ditinjau dan dipertimbangkan untuk dikembangkan.',1],
+['Diskusi','Kalian bisa membuat atau mengikuti diskusi bersama pengguna lain untuk bertukar pendapat dan membahas berbagai topik.',1],
+['Polling','Kalian bisa mengikuti polling yang dibuat oleh Owner untuk memberikan suara pada pilihan yang tersedia.'],
+['Profil Pengguna','Kalian bisa mengatur profil sendiri, seperti foto profil, nama pengguna, nama tampilan, dan bio.'],
+['Notifikasi','Kalian akan mendapatkan pemberitahuan mengenai aktivitas penting, seperti pesan baru, komentar, balasan, dan pengumuman.'],
+['Daftar Anggota','Kalian bisa melihat daftar pengguna yang sudah terdaftar, mencari anggota, dan mengunjungi profil mereka.',1],
+['Bookmark','Kalian bisa menyimpan postingan atau diskusi agar lebih mudah ditemukan dan dibaca kembali.',1],
+['Pengumuman','Kalian bisa melihat informasi dan pengumuman resmi yang dibagikan oleh Owner.'],
+['Video Terbaru','Kalian bisa melihat video terbaru dari channel YouTube yang terhubung dengan website.'],
+['Pencarian','Kalian bisa mencari anggota, postingan, diskusi, dan berbagai konten yang tersedia di website.',1],
+['Report dan Block','Kalian bisa melaporkan konten atau akun yang bermasalah serta memblokir pengguna yang tidak ingin kalian ajak berinteraksi.',1]];
+function about(){card(`<h2>MY CONTENT ROOM</h2><p>MY CONTENT ROOM adalah platform komunitas digital yang menyediakan tempat bagi pengguna untuk berkomunikasi, berbagi ide, berdiskusi, dan berinteraksi dengan pengguna lainnya dalam satu website.</p><p>Di sini, setiap pengguna dapat membuat akun dan menikmati berbagai fitur komunitas yang tersedia. Website ini dikelola oleh Owner yang bertanggung jawab mengatur dan mengelola seluruh aktivitas di dalam platform.</p>
+<details open><summary><b>Fungsi dan Kegunaan Fitur</b></summary><ol>${FITUR.map(([t,d,soon])=>`<li><b>${t}</b> ${soon?'<mark style="background:var(--yel);padding:0 6px;border:2px solid var(--ink);font-size:.75rem">Segera hadir</mark>':''}<br>${d}</li>`).join('')}</ol></details>
+<h3>Pengelolaan Website</h3><ul><li><b>Owner:</b> Memiliki akses untuk mengelola website, anggota, postingan, komentar, voting, ide, pengumuman, dan aktivitas komunitas.</li><li><b>Member:</b> Bisa menggunakan fitur komunitas, membuat postingan, mengirim ide, mengikuti voting, serta berkomunikasi dengan pengguna lain.</li><li><b>Visitor:</b> Bisa melihat halaman dan konten publik yang tersedia tanpa harus membuat akun.</li></ul><h3>MY CONTENT ROOM — Satu Tempat untuk Berbagi, Berdiskusi, dan Terhubung.</h3>`)}
 async function home(){
- if(!me){card('<h1>Satu ruang untuk seluruh produksi channel kamu.</h1><p>Kelola ide, naskah, jadwal, chat tim, polling, dan pengumuman channel HAIKAL ANIMASI.</p><a class="btn" href="#login">LOGIN</a> <a class="btn" href="#daftar">DAFTAR</a>');return youtube()}
+ if(!me){card('<h1>Satu ruang untuk seluruh produksi channel kamu.</h1><p>Kelola ide, naskah, jadwal, chat tim, polling, dan pengumuman channel HAIKAL ANIMASI.</p><a class="btn" href="#login">LOGIN</a> <a class="btn" href="#daftar">DAFTAR</a>');about();return youtube()}
  card(`<h1>Selamat datang, ${esc(me.display_name||me.username)}</h1>`);
  const P=ok(await db.from('posts').select('kind,title,status').order('id',{ascending:false}).limit(30)),Q=ok(await db.from('polls').select('question').gt('closes_at',new Date().toISOString())),M=ok(await db.from('messages').select('body').is('to_id',null).order('id',{ascending:false}).limit(3));
  const sec=(t,h,l)=>card(`<a class="btn" href="#${h}">${t}</a>`+(l.map(x=>`<p>${esc(x)}</p>`).join('')||'<p><small>Belum ada.</small></p>'));
  const f=k=>P.filter(p=>p.kind==k).slice(0,3);
- sec('Ide terbaru','ideas',f('idea').map(p=>p.title));sec('Pengumuman','announcements',f('announcement').map(p=>p.title));sec('Status produksi','workspace',f('project').map(p=>p.title+' — '+p.status));sec('Polling aktif','polling',Q.map(q=>q.question));sec('Grup chat','chat',M.map(m=>m.body||'[Gambar]'));
+ sec('Ide terbaru','ideas',f('idea').map(p=>p.title));sec('Pengumuman','announcements',f('announcement').map(p=>p.title));sec('Status produksi','workspace',f('project').map(p=>p.title+' — '+p.status));sec('Polling aktif','polling',Q.map(q=>q.question));sec('Grup chat','chat',M.map(m=>m.body||'[Gambar]'));about();
 }
 const GLOGO='<svg width="20" height="20" viewBox="0 0 48 48" style="vertical-align:middle;margin-right:8px" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 function googleBtn(){const b=document.createElement('button');b.type='button';b.className='g';b.innerHTML=GLOGO+'Lanjutkan dengan Google';
