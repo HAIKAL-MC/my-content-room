@@ -83,6 +83,24 @@ label:has(input[type=checkbox]){font-weight:600;font-size:1rem}
  nav:not(:empty)+main{margin:0 0 0 220px;max-width:none;padding:28px max(24px,calc((100vw - 220px - 860px)/2)) 28px}
  #msg{left:244px;bottom:24px}
 }
+
+.row{display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;margin:8px 0;padding:10px 12px;background:#fff;color:var(--ink);text-align:left;font-weight:400}
+.row mark{background:var(--yel);border:2px solid var(--ink);padding:0 8px;font-size:.75rem;font-weight:800;text-transform:uppercase}
+.ini,.av.s{width:40px;height:40px;flex:none;border-radius:50%}.av.s{box-shadow:none}
+.ini{display:grid;place-items:center;background:var(--blue);color:#fff;font-weight:800;border:3px solid var(--ink)}
+dialog{width:min(92vw,520px);max-height:88vh;overflow:auto;padding:18px;background:var(--paper);color:var(--ink);border:3px solid var(--ink);box-shadow:8px 8px 0 var(--ink)}
+dialog::backdrop{background:#111a}dialog[open]{animation:rise .25s}
+dialog form{box-shadow:none;margin:12px 0}
+[hidden]{display:none!important}
+
+.cb{position:relative;margin:10px 0}
+.cbb{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;background:#fff;color:var(--ink);text-align:left;font-weight:600}
+.cbv{display:flex;align-items:center;gap:10px;min-width:0}
+.cbb svg{flex:none;transition:transform .2s}.cbb[aria-expanded=true] svg{transform:rotate(180deg)}
+.cbl{position:absolute;z-index:5;left:0;right:0;top:100%;margin-top:6px;padding:10px;background:var(--paper);border:3px solid var(--ink);box-shadow:var(--hard)}
+.cbo{max-height:260px;overflow:auto;margin-top:6px}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+details label{margin:6px 0}
 </style>
 <header>MY CONTENT <b>ROOM</b></header><nav></nav><main><article class="sk"><i class="c"></i><i class="t"></i><i class="l"></i><i class="s"></i></article></main><div id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="config.js"></script><script src="app.js"></script>
