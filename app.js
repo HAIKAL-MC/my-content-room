@@ -2,6 +2,8 @@ const db=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{flowType:'p
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),date=d=>new Date(d).toLocaleString('id-ID');
 let me,chan;
 const FIX=[[/already (been )?registered/i,'Gmail sudah terdaftar'],[/duplicate key/i,'Username atau Gmail sudah dipakai'],[/Invalid login/i,'Gmail atau password salah'],[/provider is not enabled/i,'Login Google belum diaktifkan di Supabase'],[/rate limit/i,'Terlalu banyak percobaan, coba lagi nanti']];
+const IP={'':'<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',notifications:'<path d="M6 17v-6a6 6 0 0112 0v6l2 2H4zM10 21h4"/>',youtube:'<rect x="3" y="6" width="18" height="12"/><path d="M10 9.5v5l4.5-2.5z"/>',ideas:'<path d="M9 18h6M10 21h4M12 3a6 6 0 00-3 11c.7.7 1 1.5 1 2h4c0-.5.3-1.3 1-2a6 6 0 00-3-11z"/>',chat:'<path d="M4 5h16v11H9l-5 4z"/>',private:'<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 018 0v4"/>',polling:'<path d="M5 20V10M12 20V4M19 20v-7"/>',announcements:'<path d="M3 10v4h4l8 5V5l-8 5zM19 9v6"/>',workspace:'<rect x="4" y="4" width="16" height="16"/><path d="M4 10h16M10 10v10"/>',profile:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',owner:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',pin:'<path d="M9 3h6l-1 6 3 4H7l3-4zM12 13v8"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'};
+const ic=(n,z=22)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true" style="vertical-align:-3px">${IP[n]||''}</svg>`;
 const SK='<article class="sk"><i class="c"></i><i class="t"></i><i class="l"></i><i class="s"></i></article>'.repeat(2);
 const say=(t,bad)=>{$('#msg').className=bad?'bad':'';t=FIX.find(([r])=>r.test(t))?.[1]||t;$('#msg').textContent=t;setTimeout(()=>$('#msg').textContent='',4000)};
 const ok=({data,error})=>{if(error){say(error.message,1);throw error}return data};
@@ -38,9 +40,9 @@ async function chat(priv){
   q=priv?q.or(`and(from_id.eq.${me.id},to_id.eq.${to}),and(from_id.eq.${to},to_id.eq.${me.id})`):q.is('to_id',null);
   const M=ok(await q).reverse(),paths=M.filter(m=>m.image).map(m=>m.image);
   const url=paths.length?Object.fromEntries(ok(await db.storage.from('chat').createSignedUrls(paths,3600)).map(x=>[x.path,x.signedUrl])):{};
-  box.innerHTML=M.map(m=>`<p><b>${esc(name[m.from_id])}</b> <small>${date(m.created_at)}</small><br>${esc(m.body)}${url[m.image]?`<br><a href="${esc(url[m.image])}" target="_blank" rel="noopener"><img src="${esc(url[m.image])}" alt="Gambar" style="max-height:240px"></a>`:''}${!priv&&can('delete_msg')?` <a href="#" data-del="${m.id}">hapus</a>`:''}</p>`).join('')||'Belum ada pesan.';
+  box.innerHTML=M.map(m=>`<p class="m${m.from_id==me.id?' me':''}"><b>${esc(name[m.from_id])}</b> <small>${date(m.created_at)}</small><br>${esc(m.body)}${url[m.image]?`<br><a href="${esc(url[m.image])}" target="_blank" rel="noopener"><img src="${esc(url[m.image])}" alt="Gambar" style="max-height:240px"></a>`:''}${!priv&&can('delete_msg')?` <a href="#" data-del="${m.id}">hapus</a>`:''}</p>`).join('')||'Belum ada pesan.';
   if(info){const c=ok(await db.from('chat_settings').select().single()),pin=c.pinned_id?(await db.from('messages').select('body').eq('id',c.pinned_id).maybeSingle()).data:null;
-   info.innerHTML=`<small>Anggota: ${U.filter(u=>u.active).map(u=>esc(u.username)).join(', ')}</small>${c.topic?`<p><b>Topik:</b> ${esc(c.topic)}</p>`:''}${pin?`<p>📌 ${esc(pin.body||'[Gambar]')}</p>`:''}${c.locked?'<p>🔒 Grup dikunci</p>':''}${c.slow?`<p>⏱ Jeda ${c.slow} detik</p>`:''}`}
+   info.innerHTML=`<small>Anggota: ${U.filter(u=>u.active).map(u=>esc(u.username)).join(', ')}</small>${c.topic?`<p><b>Topik:</b> ${esc(c.topic)}</p>`:''}${pin?`<p>${ic('pin',16)} ${esc(pin.body||'[Gambar]')}</p>`:''}${c.locked?`<p>${ic('private',16)} Grup dikunci</p>`:''}${c.slow?`<p>${ic('clock',16)} Jeda ${c.slow} detik</p>`:''}`}
   box.scrollTop=1e9;box.querySelectorAll('img').forEach(i=>i.onload=()=>box.scrollTop=1e9)};
  await load();chan=db.channel('chat').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},load).subscribe();
  form(main,input('body','Pesan','text','','autocomplete="off"')+input('foto','Gambar (maks. 5 MB)','file','','accept="image/jpeg,image/png,image/webp,image/gif"'),'Kirim',async({body,foto},f)=>{
@@ -147,7 +149,7 @@ function profile(){
  else card('<small>Akunmu masuk lewat Google, jadi tidak memakai password MY CONTENT ROOM.</small>');
  button(main,'Logout',async()=>{await pushOff().catch(()=>{});ok(await db.auth.signOut());location.hash=''})}
 let notif;
-async function badge(){const a=$('nav a[href="#notifications"]');if(!a)return;const {count}=await db.from('notifications').select('*',{count:'exact',head:true}).eq('read',false);a.textContent='🔔 Notifikasi'+(count?' ('+count+')':'')}
+async function badge(){const a=$('nav a[href="#notifications"]');if(!a)return;const {count}=await db.from('notifications').select('*',{count:'exact',head:true}).eq('read',false);a.querySelector('span').textContent='Notifikasi'+(count?' ('+count+')':'')}
 async function pushOn(){
  if(!('PushManager'in window))throw Error('Browser ini belum mendukung notifikasi HP');
  if(await Notification.requestPermission()!=='granted')throw Error('Izin notifikasi ditolak');
@@ -163,11 +165,11 @@ async function notifications(){
  for(const n of list)card(`${n.read?'':'<b>BARU · </b>'}<a href="#${esc(n.link)}">${esc(n.text)}</a><br><small>${date(n.created_at)}</small>`);
  ok(await db.from('notifications').update({read:true}).eq('read',false));badge();
 }
-const pages={'':['Dashboard',home],notifications:['🔔 Notifikasi',notifications],youtube:['YouTube',youtube],ideas:['Ideas',()=>posts('idea')],chat:['Group Chat',()=>chat()],private:['Private Chat',()=>chat(true)],polling:['Polling',polls],announcements:['Announcements',()=>posts('announcement')],workspace:['Workspace',()=>posts('project')],profile:['Profile',profile],owner:['Admin Panel',admin]};
+const pages={'':['Dashboard',home],notifications:['Notifikasi',notifications],youtube:['YouTube',youtube],ideas:['Ideas',()=>posts('idea')],chat:['Group Chat',()=>chat()],private:['Private Chat',()=>chat(true)],polling:['Polling',polls],announcements:['Announcements',()=>posts('announcement')],workspace:['Workspace',()=>posts('project')],profile:['Profile',profile],owner:['Admin Panel',admin]};
 async function route(){
  if(me){const {data}=await db.from('profiles').select('role,perms,active').eq('id',me.id).single();if(data&&!data.active){await db.auth.signOut();say('Akun diblokir');return}Object.assign(me,data)}
  const k=location.hash.slice(1).split('/')[0];if(chan){db.removeChannel(chan);chan=null}
- $('nav').innerHTML=me?Object.entries(pages).filter(([p])=>p!='owner'||can('members')||can('activity')).map(([p,[l]])=>`<a href="#${p}" class="${p==k?'on':''}">${l}</a>`).join(''):'';
+ $('nav').innerHTML=me?Object.entries(pages).filter(([p])=>p!='owner'||can('members')||can('activity')).map(([p,[l]])=>`<a href="#${p}" class="${p==k?'on':''}"${p==k?' aria-current="page"':''}>${ic(p)}<span>${l}</span></a>`).join(''):'';
  badge();main.replaceChildren();main.insertAdjacentHTML('afterbegin',SK);try{await(me?(pages[k]||pages[''])[1]:k=='login'?login:k=='daftar'?daftar:home)()}catch(e){say(e.message,1)}
  main.querySelectorAll('.sk').forEach(n=>n.remove())
 }
