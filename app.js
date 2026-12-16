@@ -73,7 +73,7 @@ async function youtube(){
 }
 const PERMS=[['chat','Mengelola Group Chat (perintah moderasi)'],['delete_msg','Menghapus pesan grup'],['poll','Mengelola Voting'],['idea','Mengelola Ide Video'],['announcement','Mengelola Pengumuman'],['project','Mengelola Workspace'],['members','Mengelola Member (blokir)'],['activity','Melihat aktivitas dan statistik']];
 const AV=u=>u.avatar_url?`<img class="av s" src="${esc(u.avatar_url)}" alt="">`:`<span class="ini">${esc(u.username[0].toUpperCase())}</span>`;
-const CHIP=u=>AV(u)+`<span style="min-width:0"><b>${esc(u.display_name||u.username)}</b> <small>@${esc(u.username)}</small></span>`;
+const CHIP=u=>AV(u)+`<small><b>@${esc(u.username)}</b></small>`;
 function picker(items,label,onPick){
  const w=document.createElement('div');w.className='cb';
  w.innerHTML=`<button type="button" class="cbb" aria-haspopup="listbox" aria-expanded="false"><span class="cbv">${label}</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="cbl" hidden><input type="search" placeholder="Cari nama atau username…" aria-label="Cari"><div class="cbo" role="listbox"></div></div>`;
@@ -82,8 +82,8 @@ function picker(items,label,onPick){
   for(const u of L.slice(0,50)){const b=document.createElement('button');b.type='button';b.className='row';b.setAttribute('role','option');b.innerHTML=CHIP(u);b.onclick=()=>{btn.querySelector('.cbv').innerHTML=CHIP(u);pan.hidden=true;btn.setAttribute('aria-expanded','false');onPick(u)};o.append(b)}
   if(!L.length)o.innerHTML='<p><small>Tidak ditemukan.</small></p>';else if(L.length>50)o.insertAdjacentHTML('beforeend','<p><small>Ketik untuk mempersempit hasil.</small></p>')};
  btn.onclick=()=>{pan.hidden=!pan.hidden;btn.setAttribute('aria-expanded',String(!pan.hidden));if(!pan.hidden){inp.value='';draw();inp.focus()}};
- inp.oninput=draw;return w}
-const permBox=()=>{const d=document.createElement('details');d.innerHTML='<summary><b>Izin untuk Admin</b></summary>'+PERMS.map(([k,l])=>`<label><input type="checkbox" name="${k}" style="width:auto"> ${l}</label>`).join('');return d};
+ inp.oninput=draw;document.addEventListener('pointerdown',e=>{if(w.isConnected&&!w.contains(e.target)&&!pan.hidden){pan.hidden=true;btn.setAttribute('aria-expanded','false')}});return w}
+const permBox=()=>{const d=document.createElement('details');d.innerHTML='<summary><b>Pilih akses</b></summary>'+PERMS.map(([k,l])=>`<label><input type="checkbox" name="${k}" style="width:auto"> ${l}</label>`).join('');return d};
 const picked=d=>[...d.querySelectorAll('input:checked')].map(i=>i.name);
 async function admin(){
  if(!can('members')&&!can('activity'))return card('Kamu tidak punya akses ke halaman ini.');
@@ -91,31 +91,19 @@ async function admin(){
  if(can('activity')){const x=ok(await db.rpc('stats'));card(`<h3>Statistik</h3><p>Total pengguna <b>${x.total}</b> · Admin <b>${x.admin}</b> · Member <b>${x.member}</b> · Diblokir <b>${x.blocked}</b><br>Pengguna baru 7 hari: ${x.baru7}<br>Pesan grup 24 jam: ${x.pesan24} · 7 hari: ${x.pesan7}<br>Suara polling: ${x.suara} · Postingan: ${x.post}</p>`)}
  const U=ok(await db.rpc('list_users')),by=Object.fromEntries(U.map(u=>[u.id,u]));
  if(isOwner){
-  const A=card('<h3>Jadikan Admin</h3><small>Pilih member, buka Izin untuk Admin dan centang, lalu tekan tombol.</small>');let pa=null;
-  A.append(picker(U.filter(u=>u.role=='member'&&u.active),'Pilih member…',u=>{pa=u}));const pb=permBox();A.append(pb);
-  button(A,'JADIKAN ADMIN SEKARANG',async()=>{if(!pa)throw Error('Pilih member dulu');const p=picked(pb);if(!p.length)throw Error('Centang minimal satu izin');ok(await db.rpc('set_user',{u:pa.id,r:'admin',a:true,p}));say(pa.username+' sekarang Admin');route()});
-  const B=card('<h3>Izin Admin</h3><small>Pilih admin untuk mengubah izinnya atau menurunkannya.</small>');let pc=null;
-  const pd=permBox();B.append(picker(U.filter(u=>u.role=='admin'),'Pilih admin…',u=>{pc=u;pd.querySelectorAll('input').forEach(i=>i.checked=u.perms.includes(i.name));pd.open=true}),pd);
-  button(B,'Simpan izin',async()=>{if(!pc)throw Error('Pilih admin dulu');ok(await db.rpc('set_user',{u:pc.id,r:'admin',a:pc.active,p:picked(pd)}));say('Izin diperbarui');route()});
-  button(B,'Turunkan jadi Member',async()=>{if(!pc)throw Error('Pilih admin dulu');ok(await db.rpc('set_user',{u:pc.id,r:'member',a:pc.active,p:[]}));say(pc.username+' kembali jadi Member');route()})}
+  const A=card('<h3>Jadikan Admin</h3><small>Ketuk panah, pilih member, lalu pilih akses.</small>');let pa=null;const pb=permBox(),ra=document.createElement('div');ra.hidden=true;ra.append(pb);
+  A.append(picker(U.filter(u=>u.role=='member'&&u.active),'Pilih member…',u=>{pa=u;pb.querySelectorAll('input').forEach(i=>i.checked=false);pb.open=true;ra.hidden=false}),ra);
+  button(ra,'JADIKAN ADMIN SEKARANG',async()=>{const p=picked(pb);if(!p.length)throw Error('Centang minimal satu akses');ok(await db.rpc('set_user',{u:pa.id,r:'admin',a:true,p}));say(pa.username+' sekarang Admin');route()});
+  const B=card('<h3>Daftar Admin</h3><small>Ketuk panah untuk melihat admin, lalu ubah aksesnya.</small>');let pc=null;const pd=permBox(),rb=document.createElement('div');rb.hidden=true;rb.append(pd);
+  B.append(picker(U.filter(u=>u.role=='admin'),'Lihat admin…',u=>{pc=u;pd.querySelectorAll('input').forEach(i=>i.checked=u.perms.includes(i.name));pd.open=true;rb.hidden=false}),rb);
+  button(rb,'Simpan akses',async()=>{ok(await db.rpc('set_user',{u:pc.id,r:'admin',a:pc.active,p:picked(pd)}));say('Akses diperbarui');route()});
+  button(rb,'Turunkan jadi Member',async()=>{ok(await db.rpc('set_user',{u:pc.id,r:'member',a:pc.active,p:[]}));say(pc.username+' kembali jadi Member');route()})}
  if(can('members')){
-  const q=document.createElement('input');q.type='search';q.placeholder='Cari username…';q.setAttribute('aria-label','Cari username');
-  const f=document.createElement('select');f.setAttribute('aria-label','Filter');f.innerHTML='<option value="">Semua</option><option value="admin">Admin</option><option value="member">Member</option><option value="blocked">Diblokir</option>';
-  const box=document.createElement('div'),more=document.createElement('button');more.type='button';const acc=document.createElement('details');acc.innerHTML='<summary><b>Manajemen akun: blokir, hapus, aktivitas</b></summary>';acc.append(q,f,box,more);main.append(acc);let lim=20;
-  const detail=u=>{const d=document.createElement('dialog');d.innerHTML=`<h3>${esc(u.display_name||u.username)}</h3><p>@${esc(u.username)} · ${u.role}${u.active?'':' · DIBLOKIR'}<br><small>${isOwner?esc(u.email)+' · ':''}bergabung ${date(u.created_at)}</small></p>`;
-   document.body.append(d);d.onclose=()=>d.remove();
-   button(d,'Aktivitas',async()=>{const x=ok(await db.rpc('user_activity',{u:u.id}));d.querySelector('.act')?.remove();d.insertAdjacentHTML('beforeend',`<p class="act"><small>Pesan ${x.pesan} · terakhir ${x.terakhir?date(x.terakhir):'—'} · suara ${x.suara} · peringatan ${x.peringatan}</small></p>`)});
-   if(u.role!='owner'){
-    if(isOwner||u.role=='member')button(d,u.active?'Blokir':'Buka blokir',async()=>{ok(await db.rpc('block_user',{u:u.id,b:u.active}));say('Tersimpan');d.close();route()});
-    if(isOwner){
-     button(d,'Hapus akun',async()=>{if(confirm('Hapus akun '+u.username+' secara permanen?')){ok(await db.rpc('delete_user',{u:u.id}));d.close();route()}})}}
-   button(d,'Tutup',async()=>d.close());d.showModal()};
-  const draw=()=>{const L=U.filter(u=>u.username.toLowerCase().includes(q.value.trim().toLowerCase())&&(!f.value||(f.value=='blocked'?!u.active:u.role==f.value)));box.replaceChildren();
-   for(const u of L.slice(0,lim)){const b=document.createElement('button');b.type='button';b.className='row';
-    b.innerHTML=`${u.avatar_url?`<img class="av s" src="${esc(u.avatar_url)}" alt="">`:`<span class="ini">${esc(u.username[0].toUpperCase())}</span>`}<span style="flex:1;min-width:0"><b>${esc(u.display_name||u.username)}</b><br><small>@${esc(u.username)}</small></span><mark>${u.role}${u.active?'':' · blokir'}</mark>`;b.onclick=()=>detail(u);box.append(b)}
-   if(!L.length)box.innerHTML='<p><small>Tidak ada pengguna.</small></p>';
-   more.hidden=L.length<=lim;more.textContent='Tampilkan lebih banyak ('+(L.length-lim)+')'};
-  more.onclick=()=>{lim+=20;draw()};q.oninput=f.onchange=()=>{lim=20;draw()};draw()}
+  const C=card('<h3>Kelola akun</h3><small>Ketuk panah, cari pengguna, lalu pilih tindakan.</small>'),rc=document.createElement('div');rc.hidden=true;
+  C.append(picker(U.filter(u=>u.role!='owner'),'Pilih pengguna…',u=>{rc.hidden=false;rc.replaceChildren();rc.insertAdjacentHTML('beforeend',`<p><small>${u.role}${u.active?'':' · DIBLOKIR'} · ${isOwner?esc(u.email)+' · ':''}bergabung ${date(u.created_at)}</small></p>`);
+   button(rc,'Aktivitas',async()=>{const x=ok(await db.rpc('user_activity',{u:u.id}));rc.querySelector('.act')?.remove();rc.insertAdjacentHTML('beforeend',`<p class="act"><small>Pesan ${x.pesan} · terakhir ${x.terakhir?date(x.terakhir):'—'} · suara ${x.suara} · peringatan ${x.peringatan}</small></p>`)});
+   if(isOwner||u.role=='member')button(rc,u.active?'Blokir':'Buka blokir',async()=>{ok(await db.rpc('block_user',{u:u.id,b:u.active}));say('Tersimpan');route()});
+   if(isOwner)button(rc,'Hapus akun',async()=>{if(confirm('Hapus akun '+u.username+' secara permanen?')){ok(await db.rpc('delete_user',{u:u.id}));route()}})}),rc)}
  if(can('activity')){const L=ok(await db.from('audit_logs').select().order('id',{ascending:false}).limit(150));
   for(const [t,r] of [['Riwayat tindakan Owner','owner'],['Riwayat tindakan Admin','admin']])card(`<h3>${t}</h3>`+(L.filter(l=>by[l.actor]?.role==r).slice(0,30).map(l=>`<p><small>${date(l.at)}</small> <b>${esc(by[l.actor].username)}</b> ${esc(l.action)}</p>`).join('')||'<small>Belum ada.</small>'))}
 }
