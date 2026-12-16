@@ -2,16 +2,17 @@ const db=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{flowType:'p
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),date=d=>new Date(d).toLocaleString('id-ID');
 let me,chan;
 const FIX=[[/already (been )?registered/i,'Gmail sudah terdaftar'],[/duplicate key/i,'Username atau Gmail sudah dipakai'],[/Invalid login/i,'Gmail atau password salah'],[/provider is not enabled/i,'Login Google belum diaktifkan di Supabase'],[/rate limit/i,'Terlalu banyak percobaan, coba lagi nanti']];
-const say=t=>{t=FIX.find(([r])=>r.test(t))?.[1]||t;$('#msg').textContent=t;setTimeout(()=>$('#msg').textContent='',4000)};
-const ok=({data,error})=>{if(error){say(error.message);throw error}return data};
+const SK='<article class="sk"><i class="c"></i><i class="t"></i><i class="l"></i><i class="s"></i></article>'.repeat(2);
+const say=(t,bad)=>{$('#msg').className=bad?'bad':'';t=FIX.find(([r])=>r.test(t))?.[1]||t;$('#msg').textContent=t;setTimeout(()=>$('#msg').textContent='',4000)};
+const ok=({data,error})=>{if(error){say(error.message,1);throw error}return data};
 const can=p=>me&&(me.role=='owner'||me.role=='admin'&&me.perms.includes(p));
 const input=(n,l,t='text',v='',x='required')=>`<label>${l}<input name="${n}" type="${t}" value="${esc(v)}" ${x}></label>`;
 const select=(n,o,v)=>`<select name="${n}">${o.map(([k,l])=>`<option value="${esc(k)}" ${k==v?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
 function form(el,html,btn,fn){const f=document.createElement('form');f.innerHTML=html+(html.includes('type="password"')?'<label><input type="checkbox" style="width:auto"> Tampilkan password</label><br>':'')+`<button>${btn}</button>`;el.append(f);
  f.querySelector('input[type=checkbox]')?.addEventListener('change',e=>f.querySelectorAll('input[name*=pass],input[name=again]').forEach(i=>i.type=e.target.checked?'text':'password'));
- f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button:last-child');b.disabled=true;try{await fn(Object.fromEntries(new FormData(f)),f)}catch(x){say(x.message)}b.disabled=false};return f}
+ f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button:last-child');b.disabled=true;b.classList.add('busy');try{await fn(Object.fromEntries(new FormData(f)),f)}catch(x){say(x.message,1)}b.disabled=false;b.classList.remove('busy')};return f}
 function card(html,el=main){const a=document.createElement('article');a.innerHTML=html;el.append(a);return a}
-function button(el,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>fn().catch(e=>say(e.message));el.append(b)}
+function button(el,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=async()=>{b.classList.add('busy');try{await fn()}catch(e){say(e.message,1)}b.classList.remove('busy')};el.append(b)}
 const users=async()=>ok(await db.from('profiles').select('id,username,role,active'));
 
 async function posts(kind){
@@ -167,7 +168,8 @@ async function route(){
  if(me){const {data}=await db.from('profiles').select('role,perms,active').eq('id',me.id).single();if(data&&!data.active){await db.auth.signOut();say('Akun diblokir');return}Object.assign(me,data)}
  const k=location.hash.slice(1).split('/')[0];if(chan){db.removeChannel(chan);chan=null}
  $('nav').innerHTML=me?Object.entries(pages).filter(([p])=>p!='owner'||can('members')||can('activity')).map(([p,[l]])=>`<a href="#${p}" class="${p==k?'on':''}">${l}</a>`).join(''):'';
- badge();main.replaceChildren();try{await(me?(pages[k]||pages[''])[1]:k=='login'?login:k=='daftar'?daftar:home)()}catch(e){say(e.message)}
+ badge();main.replaceChildren();main.insertAdjacentHTML('afterbegin',SK);try{await(me?(pages[k]||pages[''])[1]:k=='login'?login:k=='daftar'?daftar:home)()}catch(e){say(e.message,1)}
+ main.querySelectorAll('.sk').forEach(n=>n.remove())
 }
 async function boot(session){me=null;if(notif){db.removeChannel(notif);notif=null}if(session){const u=session.user,{data}=await db.from('profiles').select('id,username,display_name,avatar_url,role,perms,active,created_at').eq('id',u.id).single();
  if(data?.active)me={...data,email:u.email,providers:u.app_metadata?.providers||['email']};else{await db.auth.signOut();say('Akun nonaktif')}}
@@ -175,3 +177,4 @@ async function boot(session){me=null;if(notif){db.removeChannel(notif);notif=nul
  route()}
 let last;db.auth.onAuthStateChange((e,s)=>setTimeout(async()=>{if(e=='PASSWORD_RECOVERY'){location.hash='profile'}if(last===(s?.user.id||0))return;last=s?.user.id||0;await boot(s)}));
 onhashchange=route;navigator.serviceWorker?.register('sw.js');
+document.addEventListener('pointerdown',e=>{const b=e.target.closest('button,.btn,nav a');if(!b)return;const r=b.getBoundingClientRect(),d=Math.max(r.width,r.height),p=document.createElement('span');p.className='rip';p.style.cssText=`width:${d}px;height:${d}px;left:${e.clientX-r.left-d/2}px;top:${e.clientY-r.top-d/2}px`;b.append(p);setTimeout(()=>p.remove(),500)});

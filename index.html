@@ -32,6 +32,35 @@ img{max-width:100%;border:3px solid var(--ink)}
 small{color:#444}progress{width:100%;accent-color:var(--blue)}
 #msg{position:fixed;bottom:16px;left:16px;right:16px;z-index:3;padding:12px;background:var(--yel);border:3px solid var(--ink);box-shadow:var(--hard);font-weight:800}
 #msg:empty{display:none}
-.av{width:96px;height:96px;border-radius:50%;object-fit:cover;border:3px solid var(--ink);box-shadow:var(--hard)}.g{background:#fff;color:var(--ink);display:block;width:100%;margin:12px 0}</style>
-<header>MY CONTENT <b>ROOM</b></header><nav></nav><main>Memuat…</main><div id="msg" role="status"></div>
+.av{width:96px;height:96px;border-radius:50%;object-fit:cover;border:3px solid var(--ink);box-shadow:var(--hard)}.g{background:#fff;color:var(--ink);display:block;width:100%;margin:12px 0}
+/* animasi dan umpan balik */
+button,.btn,nav a{transition:transform .12s,box-shadow .12s,background .2s;position:relative;overflow:hidden}
+button:active,.btn:active{transform:translate(3px,3px) scale(.96);box-shadow:none}
+.rip{position:absolute;border-radius:50%;background:#fff9;transform:scale(0);animation:rip .5s linear;pointer-events:none}
+@keyframes rip{to{transform:scale(4);opacity:0}}
+article,form{transition:transform .15s,box-shadow .15s}
+@media(hover:hover){article:hover{transform:translate(-3px,-3px);box-shadow:8px 8px 0 var(--ink)}nav a:hover{transform:translateY(-2px)}}
+article:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--ink)}
+article{animation:rise .4s backwards}
+main>:nth-child(2){animation-delay:.05s}main>:nth-child(3){animation-delay:.1s}main>:nth-child(4){animation-delay:.15s}main>:nth-child(n+5){animation-delay:.2s}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+input,textarea,select{transition:border-color .2s,box-shadow .2s}
+input:focus,textarea:focus,select:focus{border-color:var(--blue);box-shadow:4px 4px 0 var(--blue);outline:none}
+input:user-invalid{border-color:var(--red);animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.av{transition:transform .3s}.av:hover{transform:rotate(-6deg) scale(1.05)}
+#msg{animation:toast .3s}@keyframes toast{from{transform:translateY(30px);opacity:0}}
+#msg.bad{background:var(--red);color:#fff}
+button.busy{pointer-events:none;opacity:.85}
+button.busy::after{content:"";display:inline-block;width:.9em;height:.9em;margin-left:8px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sk i{display:block;height:14px;margin:12px 0;border:3px solid var(--ink)}
+.sk i,img{background:linear-gradient(90deg,#e5dfcf 25%,#f8f3e6 50%,#e5dfcf 75%) 0 0/200% 100%}
+.sk i{animation:shim 1.2s infinite linear}img{animation:shim 1.2s 6 linear}
+.sk i.c{width:64px;height:64px;border-radius:50%}.sk i.t{height:26px;width:55%}.sk i.l{width:92%}.sk i.s{width:70%}
+@keyframes shim{to{background-position:-200% 0}}
+main:has(>.sk)>:not(.sk){display:none}
+@media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
+</style>
+<header>MY CONTENT <b>ROOM</b></header><nav></nav><main><article class="sk"><i class="c"></i><i class="t"></i><i class="l"></i><i class="s"></i></article></main><div id="msg" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="config.js"></script><script src="app.js"></script>
